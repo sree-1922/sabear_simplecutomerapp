@@ -10,7 +10,7 @@ pipeline {
         NEXUS_VERSION = "nexus3"
         NEXUS_PROTOCOL = "http"
         NEXUS_URL = "3.107.153.212:8081"
-        NEXUS_REPOSITORY = "sonarqube"
+        NEXUS_REPOSITORY = "simple_customer_app_repo"
         NEXUS_CREDENTIAL_ID = "Nexus_Key"
 
         SCANNER_HOME = tool 'sonar_scanner'

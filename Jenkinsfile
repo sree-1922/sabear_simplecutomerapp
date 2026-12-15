@@ -21,7 +21,7 @@ pipeline {
         TOMCAT_WAR_NAME = "SimpleCustomerApp.war"
 
         // Jenkins username/password credential ID
-        TOMCAT_CREDENTIAL_ID = "tomcat_key"
+        TOMCAT_CREDENTIAL_ID = "tomcat-ssh-key"
     }
 
     stages {

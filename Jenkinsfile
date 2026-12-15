@@ -17,28 +17,28 @@ pipeline {
 
         // Tomcat server details
         TOMCAT_HOST = "16.179.157.130"
-        TOMCAT_USER = "ec2-user"
         TOMCAT_WEBAPPS = "/opt/tomcat/webapps"
         TOMCAT_WAR_NAME = "SimpleCustomerApp.war"
 
+        // Jenkins username/password credential ID
         TOMCAT_CREDENTIAL_ID = "tomcat_key"
     }
 
     stages {
 
-        stage("clone code") {
+        stage("Clone Code") {
             steps {
                 git 'https://github.com/betawins/sabear_simplecutomerapp.git'
             }
         }
 
-        stage("mvn build") {
+        stage("Maven Build") {
             steps {
                 sh 'mvn -Dmaven.test.failure.ignore=true clean install'
             }
         }
 
-        stage('SonarCloud') {
+        stage('SonarQube Analysis') {
             steps {
                 withSonarQubeEnv('sonar') {
                     sh '''
@@ -53,10 +53,11 @@ pipeline {
             }
         }
 
-        stage("publish to nexus") {
+        stage("Publish to Nexus") {
             steps {
                 script {
                     def pom = readMavenPom file: "pom.xml"
+
                     def filesByGlob = findFiles(
                         glob: "target/*.${pom.packaging}"
                     )
@@ -66,9 +67,8 @@ pipeline {
                     }
 
                     def artifactPath = filesByGlob[0].path
-                    def artifactExists = fileExists artifactPath
 
-                    if (artifactExists) {
+                    if (fileExists(artifactPath)) {
                         echo "Uploading artifact: ${artifactPath}"
 
                         nexusArtifactUploader(
@@ -101,7 +101,6 @@ pipeline {
             }
         }
 
-        // NEW STAGE: TOMCAT DEPLOYMENT
         stage("Deploy to Tomcat") {
             steps {
                 script {
@@ -115,12 +114,23 @@ pipeline {
 
                     def warFile = warFiles[0].path
 
-                    sshagent(credentials: [TOMCAT_CREDENTIAL_ID]) {
-                        sh """
-                            scp -o StrictHostKeyChecking=no \
-                            '${warFile}' \
-                            '${TOMCAT_USER}@${TOMCAT_HOST}:${TOMCAT_WEBAPPS}/${TOMCAT_WAR_NAME}'
-                        """
+                    withCredentials([
+                        usernamePassword(
+                            credentialsId: TOMCAT_CREDENTIAL_ID,
+                            usernameVariable: 'TOMCAT_USER',
+                            passwordVariable: 'TOMCAT_PASSWORD'
+                        )
+                    ]) {
+                        withEnv(["WAR_FILE=${warFile}"]) {
+                            sh '''
+                                export SSHPASS="$TOMCAT_PASSWORD"
+
+                                sshpass -e scp \
+                                -o StrictHostKeyChecking=no \
+                                "$WORKSPACE/$WAR_FILE" \
+                                "$TOMCAT_USER@$TOMCAT_HOST:$TOMCAT_WEBAPPS/$TOMCAT_WAR_NAME"
+                            '''
+                        }
                     }
 
                     echo "WAR file deployed to Tomcat successfully"
@@ -129,7 +139,6 @@ pipeline {
         }
     }
 
-    // SLACK NOTIFICATION
     post {
         success {
             slackSend(
@@ -148,7 +157,7 @@ pipeline {
 
         failure {
             slackSend(
-                channel: '##all-myslack',
+                channel: '#all-myslack',
                 color: 'danger',
                 message: """
                 FAILURE: Jenkins Pipeline Failed!

@@ -15,7 +15,7 @@ pipeline {
         // Repository where we will upload the artifact
         NEXUS_REPOSITORY = "sonarqube"
         // Jenkins credential id to authenticate to Nexus OSS
-        NEXUS_CREDENTIAL_ID = "nexusapp"
+        NEXUS_CREDENTIAL_ID = "Nexus_Key"
 	SCANNER_HOME = tool 'sonar_scanner'
     }
     stages {

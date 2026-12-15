@@ -20,7 +20,7 @@ pipeline {
         TOMCAT_WEBAPPS = "/opt/tomcat/webapps"
         TOMCAT_WAR_NAME = "SimpleCustomerApp.war"
 
-        // Jenkins username/password credential ID
+        // SSH private key credential ID
         TOMCAT_CREDENTIAL_ID = "tomcat-ssh-key"
     }
 
@@ -115,17 +115,17 @@ pipeline {
                     def warFile = warFiles[0].path
 
                     withCredentials([
-                        usernamePassword(
+                        sshUserPrivateKey(
                             credentialsId: TOMCAT_CREDENTIAL_ID,
-                            usernameVariable: 'TOMCAT_USER',
-                            passwordVariable: 'TOMCAT_PASSWORD'
+                            keyFileVariable: 'SSH_KEY',
+                            usernameVariable: 'TOMCAT_USER'
                         )
                     ]) {
                         withEnv(["WAR_FILE=${warFile}"]) {
                             sh '''
-                                export SSHPASS="$TOMCAT_PASSWORD"
+                                echo "Deploying WAR file to Tomcat..."
 
-                                sshpass -e scp \
+                                scp -i "$SSH_KEY" \
                                 -o StrictHostKeyChecking=no \
                                 "$WORKSPACE/$WAR_FILE" \
                                 "$TOMCAT_USER@$TOMCAT_HOST:$TOMCAT_WEBAPPS/$TOMCAT_WAR_NAME"

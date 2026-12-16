@@ -26,18 +26,23 @@ pipeline {
 
     stages {
 
+        // STAGE 1: Clone source code
         stage("Clone Code") {
             steps {
                 git 'https://github.com/betawins/sabear_simplecutomerapp.git'
             }
         }
 
+        // STAGE 2: Maven build
         stage("Maven Build") {
             steps {
-                sh 'mvn -Dmaven.test.failure.ignore=true clean install'
+                sh '''
+                    mvn -Dmaven.test.failure.ignore=true clean package
+                '''
             }
         }
 
+        // STAGE 3: SonarQube analysis
         stage('SonarQube Analysis') {
             steps {
                 withSonarQubeEnv('sonar') {
@@ -53,6 +58,7 @@ pipeline {
             }
         }
 
+        // STAGE 4: Upload artifact to Nexus
         stage("Publish to Nexus") {
             steps {
                 script {
@@ -68,42 +74,47 @@ pipeline {
 
                     def artifactPath = filesByGlob[0].path
 
-                    if (fileExists(artifactPath)) {
-                        echo "Uploading artifact: ${artifactPath}"
-
-                        nexusArtifactUploader(
-                            nexusVersion: NEXUS_VERSION,
-                            protocol: NEXUS_PROTOCOL,
-                            nexusUrl: NEXUS_URL,
-                            groupId: pom.groupId,
-                            version: pom.version,
-                            repository: NEXUS_REPOSITORY,
-                            credentialsId: NEXUS_CREDENTIAL_ID,
-                            artifacts: [
-                                [
-                                    artifactId: pom.artifactId,
-                                    classifier: '',
-                                    file: artifactPath,
-                                    type: pom.packaging
-                                ],
-                                [
-                                    artifactId: pom.artifactId,
-                                    classifier: '',
-                                    file: "pom.xml",
-                                    type: "pom"
-                                ]
-                            ]
-                        )
-                    } else {
+                    if (!fileExists(artifactPath)) {
                         error "Artifact does not exist: ${artifactPath}"
                     }
+
+                    echo "Uploading artifact: ${artifactPath}"
+
+                    nexusArtifactUploader(
+                        nexusVersion: NEXUS_VERSION,
+                        protocol: NEXUS_PROTOCOL,
+                        nexusUrl: NEXUS_URL,
+                        groupId: pom.groupId,
+                        version: pom.version,
+                        repository: NEXUS_REPOSITORY,
+                        credentialsId: NEXUS_CREDENTIAL_ID,
+                        artifacts: [
+                            [
+                                artifactId: pom.artifactId,
+                                classifier: '',
+                                file: artifactPath,
+                                type: pom.packaging
+                            ],
+                            [
+                                artifactId: pom.artifactId,
+                                classifier: '',
+                                file: "pom.xml",
+                                type: "pom"
+                            ]
+                        ]
+                    )
+
+                    echo "Artifact successfully uploaded to Nexus."
                 }
             }
         }
 
+        // STAGE 5: Deploy WAR to Tomcat
         stage("Deploy to Tomcat") {
             steps {
                 script {
+
+                    // Locate generated WAR file
                     def warFiles = findFiles(
                         glob: "target/*.war"
                     )
@@ -116,8 +127,13 @@ pipeline {
 
                     echo "WAR file found: ${warFile}"
 
-                    sh "ls -lh '${warFile}'"
+                    // Validate WAR file
+                    sh """
+                        test -s '${warFile}'
+                        ls -lh '${warFile}'
+                    """
 
+                    // Use Jenkins SSH private key credentials
                     withCredentials([
                         sshUserPrivateKey(
                             credentialsId: TOMCAT_CREDENTIAL_ID,
@@ -125,32 +141,49 @@ pipeline {
                             usernameVariable: 'TOMCAT_USER'
                         )
                     ]) {
+
                         withEnv(["WAR_FILE=${warFile}"]) {
+
                             sh '''
-                                echo "Deploying WAR file to Tomcat..."
+                                set -e
+
+                                echo "Starting Tomcat deployment..."
+
+                                echo "Step 1: Copying WAR to Tomcat server /tmp"
 
                                 scp -i "$SSH_KEY" \
                                 -o StrictHostKeyChecking=no \
                                 "$WORKSPACE/$WAR_FILE" \
                                 "$TOMCAT_USER@$TOMCAT_HOST:/tmp/$TOMCAT_WAR_NAME"
 
+                                echo "Step 2: Deploying WAR into Tomcat webapps"
+
                                 ssh -i "$SSH_KEY" \
                                 -o StrictHostKeyChecking=no \
                                 "$TOMCAT_USER@$TOMCAT_HOST" \
-                                "sudo cp /tmp/$TOMCAT_WAR_NAME $TOMCAT_WEBAPPS/$TOMCAT_WAR_NAME"
+                                "sudo rm -rf '$TOMCAT_WEBAPPS/SimpleCustomerApp' && sudo install -m 0644 '/tmp/$TOMCAT_WAR_NAME' '$TOMCAT_WEBAPPS/$TOMCAT_WAR_NAME'"
 
-                                echo "WAR deployment command completed."
+                                echo "Step 3: Verifying WAR deployment"
+
+                                ssh -i "$SSH_KEY" \
+                                -o StrictHostKeyChecking=no \
+                                "$TOMCAT_USER@$TOMCAT_HOST" \
+                                "ls -lh '$TOMCAT_WEBAPPS/$TOMCAT_WAR_NAME'"
+
+                                echo "Tomcat deployment completed successfully."
                             '''
                         }
                     }
 
-                    echo "WAR file copied to Tomcat webapps directory."
+                    echo "WAR successfully deployed to Tomcat."
                 }
             }
         }
     }
 
+    // POST BUILD NOTIFICATIONS
     post {
+
         success {
             slackSend(
                 channel: '#all-myslack',

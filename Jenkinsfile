@@ -114,6 +114,10 @@ pipeline {
 
                     def warFile = warFiles[0].path
 
+                    echo "WAR file found: ${warFile}"
+
+                    sh "ls -lh '${warFile}'"
+
                     withCredentials([
                         sshUserPrivateKey(
                             credentialsId: TOMCAT_CREDENTIAL_ID,
@@ -128,12 +132,19 @@ pipeline {
                                 scp -i "$SSH_KEY" \
                                 -o StrictHostKeyChecking=no \
                                 "$WORKSPACE/$WAR_FILE" \
-                                "$TOMCAT_USER@$TOMCAT_HOST:$TOMCAT_WEBAPPS/$TOMCAT_WAR_NAME"
+                                "$TOMCAT_USER@$TOMCAT_HOST:/tmp/$TOMCAT_WAR_NAME"
+
+                                ssh -i "$SSH_KEY" \
+                                -o StrictHostKeyChecking=no \
+                                "$TOMCAT_USER@$TOMCAT_HOST" \
+                                "sudo cp /tmp/$TOMCAT_WAR_NAME $TOMCAT_WEBAPPS/$TOMCAT_WAR_NAME"
+
+                                echo "WAR deployment command completed."
                             '''
                         }
                     }
 
-                    echo "WAR file deployed to Tomcat successfully"
+                    echo "WAR file copied to Tomcat webapps directory."
                 }
             }
         }
